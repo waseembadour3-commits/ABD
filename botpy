@@ -14,18 +14,18 @@ from telebot import types
 # إعدادات البوت والقنوات والمجموعة
 # ==================================================
 TOKEN = (
-    os.getenv("BOT_TOKEN", "9085603635:AAG7QtznWbvnQaxaB2ktmHj7KARH4aBS8j0")
+    os.getenv("BOT_TOKEN", "9064536293:AAGn7ohqhV-nCF2uFLKrhq9olUsAx-PC6VQ")
     or ""
 ).strip()
 OWNER_ID = 7110803688
 WEBAPP_URL = (
-    os.getenv("WEBAPP_URL", "https://ux7947njui.apps.bot-hosting.cloud/wheel")
+    os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
-SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
+SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "5741417341"))
 
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
   raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
@@ -175,6 +175,10 @@ with db_lock:
   )
   cursor.execute(
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("ref_leave_deduct_amount", "0"),
+  )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("temp_ref_reward", "0"),
   )
   cursor.execute(
@@ -316,6 +320,41 @@ def is_ref_leave_deduct_enabled():
   return get_setting("ref_leave_deduct") == "1"
 
 
+def get_ref_leave_deduct_amount():
+  try:
+    custom_val = int(get_setting("ref_leave_deduct_amount") or 0)
+    if custom_val > 0:
+      return custom_val
+  except ValueError:
+    pass
+  return get_active_ref_reward()
+
+
+def get_ref_leave_status_text():
+  status_txt = (
+      "مفعّل ✅ (يتم خصم الرصيد من الداعي عند مغادرة المحال)"
+      if is_ref_leave_deduct_enabled()
+      else "متوقف 🛑"
+  )
+  custom_val = 0
+  try:
+    custom_val = int(get_setting("ref_leave_deduct_amount") or 0)
+  except ValueError:
+    custom_val = 0
+  active_deduct = get_ref_leave_deduct_amount()
+  mode_txt = (
+      f"مخصص ({custom_val} نقطة)"
+      if custom_val > 0
+      else f"تلقائي حسب مكافأة الإحالة ({active_deduct} نقطة)"
+  )
+  return (
+      "🚪 إعداد خصم الرصيد عند مغادرة المحال\n\n"
+      f"• الحالة الحالية: {status_txt}\n"
+      f"• نوع الخصم: {mode_txt}\n"
+      f"• قيمة الخصم الفعلي: {active_deduct} نقطة"
+  )
+
+
 def get_user(user_id):
   with db_lock:
     cursor.execute("SELECT * FROM users WHERE user_id=?", (user_id,))
@@ -375,7 +414,7 @@ def process_inviter_leave_deduction(invited_uid, invited_username=""):
   if not inviter_id or inviter_id == invited_uid:
     return
 
-  deduct_amount = get_active_ref_reward()
+  deduct_amount = get_ref_leave_deduct_amount()
   if deduct_amount <= 0:
     return
 
@@ -1016,6 +1055,11 @@ def ref_leave_deduct_markup():
         )
     )
   kb.add(
+      types.InlineKeyboardButton(
+          "✏️ تخصيص مبلغ الخصم عند المغادرة", callback_data="ref_leave_set_amount"
+      )
+  )
+  kb.add(
       types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
   )
   return kb
@@ -1587,16 +1631,22 @@ def handle_callbacks(call):
   elif data == "adm_ref_leave_deduct":
     if not is_admin(uid):
       return
-    status_txt = (
-        "مفعّل ✅ (يتم خصم المكافأة من الداعي عند مغادرة المحال)"
-        if is_ref_leave_deduct_enabled()
-        else "متوقف 🛑"
-    )
     bot.answer_callback_query(call.id)
     bot.send_message(
         chat_id,
-        f"🚪 إعداد خصم الرصيد عند مغادرة المحال\n\nالحالة الحالية: {status_txt}",
+        get_ref_leave_status_text(),
         reply_markup=ref_leave_deduct_markup(),
+    )
+
+  elif data == "ref_leave_set_amount":
+    if not is_admin(uid):
+      return
+    states[uid] = "admin_set_ref_leave_amount"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "✏️ أرسل قيمة النقاط المراد خصمها من رصيد الداعي عند مغادرة المحال"
+        " (أرقام فقط؛ أرسل 0 للعودة للخصم التلقائي حسب مكافأة الإحالة):",
     )
 
   elif data == "ref_leave_on":
@@ -1610,8 +1660,7 @@ def handle_callbacks(call):
     )
     if call.message and call.message.chat:
       bot.edit_message_text(
-          "🚪 إعداد خصم الرصيد عند مغادرة المحال\n\nالحالة الحالية: مفعّل ✅"
-          " (يتم خصم المكافأة من الداعي عند مغادرة المحال)",
+          get_ref_leave_status_text(),
           call.message.chat.id,
           call.message.message_id,
           reply_markup=ref_leave_deduct_markup(),
@@ -1619,8 +1668,7 @@ def handle_callbacks(call):
     else:
       bot.send_message(
           chat_id,
-          "🚪 إعداد خصم الرصيد عند مغادرة المحال\n\nالحالة الحالية: مفعّل ✅"
-          " (يتم خصم المكافأة من الداعي عند مغادرة المحال)",
+          get_ref_leave_status_text(),
           reply_markup=ref_leave_deduct_markup(),
       )
 
@@ -1633,7 +1681,7 @@ def handle_callbacks(call):
     )
     if call.message and call.message.chat:
       bot.edit_message_text(
-          "🚪 إعداد خصم الرصيد عند مغادرة المحال\n\nالحالة الحالية: متوقف 🛑",
+          get_ref_leave_status_text(),
           call.message.chat.id,
           call.message.message_id,
           reply_markup=ref_leave_deduct_markup(),
@@ -1641,7 +1689,7 @@ def handle_callbacks(call):
     else:
       bot.send_message(
           chat_id,
-          "🚪 إعداد خصم الرصيد عند مغادرة المحال\n\nالحالة الحالية: متوقف 🛑",
+          get_ref_leave_status_text(),
           reply_markup=ref_leave_deduct_markup(),
       )
 
@@ -2061,6 +2109,34 @@ def handle_text(message):
     return
 
   state = states.get(uid)
+
+  if state == "admin_set_ref_leave_amount":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    try:
+      val = int(text)
+      if val < 0:
+        bot.reply_to(message, "❌ يرجى إرسال رقم صفر أو أكبر:")
+        return
+      save_setting("ref_leave_deduct_amount", str(val))
+      states.pop(uid, None)
+      if val == 0:
+        bot.reply_to(
+            message,
+            "✅ تم ضبط الخصم عند المغادرة ليكون تلقائياً حسب قيمة مكافأة"
+            " الإحالة الحالية.",
+            reply_markup=ref_leave_deduct_markup(),
+        )
+      else:
+        bot.reply_to(
+            message,
+            f"✅ تم تخصيص مبلغ الخصم عند المغادرة ليصبح ({val}) نقطة.",
+            reply_markup=ref_leave_deduct_markup(),
+        )
+    except ValueError:
+      bot.reply_to(message, "❌ يرجى إرسال أرقام صحيحة فقط:")
+    return
 
   if state == "admin_add_force_channel":
     if not is_admin(uid):
