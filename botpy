@@ -14,18 +14,23 @@ from telebot import types
 # إعدادات البوت والقنوات والمجموعة
 # ==================================================
 TOKEN = (
-    os.getenv("BOT_TOKEN", "9085603635:AAE7qKWqdpWG7mTQJDd5GGhk_im8SSWRmec")
+    os.getenv("BOT_TOKEN", "9064536293:AAGn7ohqhV-nCF2uFLKrhq9olUsAx-PC6VQ")
     or ""
 ).strip()
 OWNER_ID = 7110803688
 WEBAPP_URL = (
-    os.getenv("WEBAPP_URL", "https://w4xh7m285d.apps.bot-hosting.cloud/wheel")
+    os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
 SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "5741417341"))
+
+DEFAULT_WELCOME_MSG = (
+    "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة أدناه"
+    " 👇"
+)
 
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
   raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
@@ -189,6 +194,10 @@ with db_lock:
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("maintenance_mode", "0"),
   )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("welcome_message", DEFAULT_WELCOME_MSG),
+  )
   db.commit()
 
 states = {}
@@ -271,6 +280,17 @@ def save_setting(name, value):
         (name, str(value)),
     )
     db.commit()
+
+
+def get_welcome_message():
+  with db_lock:
+    cursor.execute(
+        "SELECT value FROM settings WHERE name='welcome_message'"
+    )
+    row = cursor.fetchone()
+  if row and row[0]:
+    return row[0]
+  return DEFAULT_WELCOME_MSG
 
 
 def is_maintenance_enabled():
@@ -975,6 +995,14 @@ def admin_menu_markup():
   )
   kb.add(
       types.InlineKeyboardButton(
+          "👋 تخصيص الرسالة الترحيبية", callback_data="adm_edit_welcome"
+      ),
+      types.InlineKeyboardButton(
+          "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
           "➕ إضافة قناة اشتراك", callback_data="adm_add_chan"
       ),
       types.InlineKeyboardButton(
@@ -1218,8 +1246,7 @@ def start(message):
     return
   bot.send_message(
       uid,
-      "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة"
-      " أدناه 👇",
+      get_welcome_message(),
       reply_markup=main_menu_markup(uid, message.from_user.username or ""),
   )
 
@@ -1334,6 +1361,31 @@ def handle_callbacks(call):
         pass
     return
 
+  if data == "adm_edit_welcome":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    states[uid] = "admin_edit_welcome"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        f"👋 الرسالة الترحيبية الحالية:\n\n{get_welcome_message()}\n\nأرسل"
+        " الآن نص الرسالة الترحيبية الجديدة:",
+    )
+    return
+
+  if data == "adm_add_admin":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    states[uid] = "admin_add_admin"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "👮‍♂️ أرسل آيدي المستخدم (ID) الذي تريد إضافته كأدمن (أرقام فقط):",
+    )
+    return
+
   if data == "check_sub":
     missing = get_unsubscribed_channels(uid, call.from_user.username or "")
     if missing:
@@ -1345,8 +1397,7 @@ def handle_callbacks(call):
     bot.answer_callback_query(call.id, "✅ تم التحقق من اشتراكك بنجاح!")
     bot.send_message(
         chat_id,
-        "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة"
-        " أدناه 👇",
+        get_welcome_message(),
         reply_markup=main_menu_markup(uid, call.from_user.username or ""),
     )
     return
@@ -2109,6 +2160,58 @@ def handle_text(message):
     return
 
   state = states.get(uid)
+
+  if state == "admin_edit_welcome":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    if not text:
+      bot.reply_to(message, "❌ يرجى إرسال نص صالح للرسالة الترحيبية:")
+      return
+    save_setting("welcome_message", text)
+    states.pop(uid, None)
+    bot.reply_to(
+        message,
+        f"✅ تم تحديث الرسالة الترحيبية بنجاح!\n\n👋 النص الجديد:\n{text}",
+    )
+    return
+
+  if state == "admin_add_admin":
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    if not text.lstrip("-").isdigit():
+      bot.reply_to(message, "❌ يرجى إرسال آيدي رقمي صحيح (أرقام فقط):")
+      return
+    new_admin_id = int(text)
+    if new_admin_id <= 0:
+      bot.reply_to(message, "❌ يرجى إرسال آيدي مستخدم صحيح:")
+      return
+    with db_lock:
+      cursor.execute("SELECT 1 FROM admins WHERE user_id=?", (new_admin_id,))
+      already_admin = cursor.fetchone() is not None
+      if not already_admin:
+        cursor.execute(
+            "INSERT OR IGNORE INTO admins (user_id, role) VALUES (?, ?)",
+            (new_admin_id, "moderator"),
+        )
+        db.commit()
+    states.pop(uid, None)
+    if already_admin:
+      bot.reply_to(message, f"ℹ️ المستخدم ({new_admin_id}) أدمن بالفعل.")
+    else:
+      bot.reply_to(
+          message, f"✅ تمت إضافة المستخدم ({new_admin_id}) كأدمن بنجاح!"
+      )
+      try:
+        bot.send_message(
+            new_admin_id,
+            "👮‍♂️ مبروك! تمت ترقيتك لتصبح أدمن في البوت، يمكنك الآن فتح لوحة"
+            " التحكم عبر /admin.",
+        )
+      except Exception:
+        pass
+    return
 
   if state == "admin_set_ref_leave_amount":
     if not is_admin(uid):
