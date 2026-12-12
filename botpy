@@ -17,7 +17,7 @@ TOKEN = (
     os.getenv("BOT_TOKEN", "9045093371:AAEYkiyYkPAQi-5lb30Z67-txzbbAIgW0so")
     or ""
 ).strip()
-OWNER_ID = 8592848265
+OWNER_ID = 8422366579
 WEBAPP_URL = (
     os.getenv("WEBAPP_URL", "https://5s3shazxox.apps.bot-hosting.cloud/wheel")
     or ""
