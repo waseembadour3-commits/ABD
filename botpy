@@ -14,23 +14,80 @@ from telebot import types
 # إعدادات البوت والقنوات والمجموعة
 # ==================================================
 TOKEN = (
-    os.getenv("BOT_TOKEN", "9085603635:AAFwH_es9vzC-3TXH-wvhl15gGtIz7PMOzc")
+    os.getenv("BOT_TOKEN", "9064536293:AAGn7ohqhV-nCF2uFLKrhq9olUsAx-PC6VQ")
     or ""
 ).strip()
 OWNER_ID = 7110803688
 WEBAPP_URL = (
-    os.getenv("WEBAPP_URL", "https://7obygz2zwk.apps.bot-hosting.cloud/wheel")
+    os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
-SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
+SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "5741417341"))
 
 DEFAULT_WELCOME_MSG = (
     "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة أدناه"
     " 👇"
 )
+
+DEFAULT_BUTTON_CONFIGS = {
+    "wheel": {
+        "label": "🎡 عجلة الحظ",
+        "text": "عجلة الحظ",
+        "style": "primary",
+        "icon_id": "",
+    },
+    "balance": {
+        "label": "💰 رصيدي",
+        "text": "رصيدي",
+        "style": "success",
+        "icon_id": "",
+    },
+    "ref": {
+        "label": "👥 رابط الإحالة",
+        "text": "رابط الإحالة",
+        "style": "default",
+        "icon_id": "",
+    },
+    "withdraw": {
+        "label": "💸 سحب الرصيد",
+        "text": "سحب الرصيد",
+        "style": "success",
+        "icon_id": "",
+    },
+    "gift": {
+        "label": "🎁 أكواد الهدايا",
+        "text": "أكواد الهدايا",
+        "style": "default",
+        "icon_id": "",
+    },
+    "daily": {
+        "label": "🎯 المكافأة اليومية",
+        "text": "المكافأة اليومية",
+        "style": "primary",
+        "icon_id": "",
+    },
+    "my_info": {
+        "label": "ℹ️ معلوماتي",
+        "text": "معلوماتي",
+        "style": "default",
+        "icon_id": "",
+    },
+    "leaderboard": {
+        "label": "🏆 المتصدرين",
+        "text": "المتصدرين",
+        "style": "default",
+        "icon_id": "",
+    },
+    "support": {
+        "label": "📞 تواصل مع الدعم الفني",
+        "text": "تواصل مع الدعم الفني",
+        "style": "default",
+        "icon_id": "",
+    },
+}
 
 if not TOKEN or TOKEN == "YOUR_BOT_TOKEN_HERE":
   raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
@@ -198,6 +255,10 @@ with db_lock:
       "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
       ("welcome_message", DEFAULT_WELCOME_MSG),
   )
+  cursor.execute(
+      "INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)",
+      ("custom_buttons_json", "{}"),
+  )
   db.commit()
 
 states = {}
@@ -266,6 +327,45 @@ def is_owner(user_id):
   return user_id == OWNER_ID
 
 
+def get_removable_admins():
+  with db_lock:
+    cursor.execute(
+        "SELECT user_id, role FROM admins WHERE user_id != ? ORDER BY user_id"
+        " ASC",
+        (OWNER_ID,),
+    )
+    return cursor.fetchall()
+
+
+def build_del_admins_view():
+  admins_list = get_removable_admins()
+  if not admins_list:
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(
+        types.InlineKeyboardButton(
+            "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
+        ),
+        types.InlineKeyboardButton(
+            "↩️ لوحة الإدارة", callback_data="adm_panel"
+        ),
+    )
+    return "📭 لا يوجد أدمنية مضافون حالياً يمكن حذفهم.", kb
+
+  text = "🗑️ قائمة الأدمنية الحاليين (اضغط لحذف أي أدمن):\n\n"
+  kb = types.InlineKeyboardMarkup(row_width=1)
+  for idx, (adm_id, adm_role) in enumerate(admins_list, 1):
+    text += f"{idx}. 👮‍♂️ ID: {adm_id} ({adm_role})\n"
+    kb.add(
+        types.InlineKeyboardButton(
+            f"❌ حذف الأدمن ({adm_id})", callback_data=f"adm_rem_{adm_id}"
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
+  )
+  return text, kb
+
+
 def get_setting(name):
   with db_lock:
     cursor.execute("SELECT value FROM settings WHERE name=?", (name,))
@@ -291,6 +391,148 @@ def get_welcome_message():
   if row and row[0]:
     return row[0]
   return DEFAULT_WELCOME_MSG
+
+
+def get_custom_buttons_map():
+  raw = get_setting("custom_buttons_json")
+  try:
+    parsed = json.loads(raw or "{}")
+    return parsed if isinstance(parsed, dict) else {}
+  except Exception:
+    return {}
+
+
+def save_custom_buttons_map(data_map):
+  save_setting("custom_buttons_json", json.dumps(data_map, ensure_ascii=False))
+
+
+def get_button_config(btn_key):
+  base = DEFAULT_BUTTON_CONFIGS.get(
+      btn_key,
+      {"label": btn_key, "text": btn_key, "style": "default", "icon_id": ""},
+  )
+  saved = get_custom_buttons_map().get(btn_key) or {}
+  text_val = str(saved.get("text") or base["text"]).strip()
+  style_val = str(saved.get("style") or base["style"]).strip().lower()
+  if style_val not in ("default", "primary", "success", "danger"):
+    style_val = "default"
+  icon_val = str(saved.get("icon_id") or base["icon_id"]).strip()
+  return {
+      "label": base["label"],
+      "text": text_val,
+      "style": style_val,
+      "icon_id": icon_val,
+  }
+
+
+def update_button_field(btn_key, field, value):
+  if btn_key not in DEFAULT_BUTTON_CONFIGS:
+    return
+  all_map = get_custom_buttons_map()
+  cur = dict(all_map.get(btn_key) or {})
+  cur[field] = value
+  all_map[btn_key] = cur
+  save_custom_buttons_map(all_map)
+
+
+def build_custom_button(btn_key, **kwargs):
+  cfg = get_button_config(btn_key)
+  text_val = cfg["text"]
+  style_val = cfg["style"]
+  icon_val = cfg["icon_id"]
+
+  extra = {}
+  if style_val in ("primary", "success", "danger"):
+    extra["style"] = style_val
+  if icon_val:
+    extra["icon_custom_emoji_id"] = icon_val
+
+  if not extra:
+    return types.InlineKeyboardButton(text_val, **kwargs)
+
+  try:
+    return types.InlineKeyboardButton(text_val, **extra, **kwargs)
+  except TypeError:
+    btn = types.InlineKeyboardButton(text_val, **kwargs)
+    try:
+      raw_dict = btn.to_dict()
+      raw_dict.update(extra)
+      return types.InlineKeyboardButton.de_json(raw_dict)
+    except Exception:
+      return btn
+
+
+def style_arabic_label(style_key):
+  mapping = {
+      "default": "افتراضي ⚪",
+      "primary": "أزرق (Primary) 🔵",
+      "success": "أخضر (Success) 🟢",
+      "danger": "أحمر (Danger) 🔴",
+  }
+  return mapping.get(style_key, "افتراضي ⚪")
+
+
+def build_buttons_list_menu():
+  kb = types.InlineKeyboardMarkup(row_width=2)
+  for key, default_cfg in DEFAULT_BUTTON_CONFIGS.items():
+    cur_cfg = get_button_config(key)
+    kb.add(
+        types.InlineKeyboardButton(
+            f"✏️ {cur_cfg['text']} ({default_cfg['label']})",
+            callback_data=f"edit_btn_pick_{key}",
+        )
+    )
+  kb.add(
+      types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
+  )
+  return (
+      "🎨 إدارة وتعديل أزرار القائمة الرئيسية\n\nاختر الزر الذي تريد تعديل"
+      " اسمه أو لونه أو أيقونته المميزة:",
+      kb,
+  )
+
+
+def build_single_button_editor(btn_key):
+  cfg = get_button_config(btn_key)
+  default_label = DEFAULT_BUTTON_CONFIGS[btn_key]["label"]
+  icon_display = cfg["icon_id"] if cfg["icon_id"] else "بدون أيقونة مميزة"
+  text_info = (
+      f"🎛️ تعديل الزر: {default_label}\n\n"
+      f"• الاسم الحالي: {cfg['text']}\n"
+      f"• اللون الحالي: {style_arabic_label(cfg['style'])}\n"
+      f"• أيقونة البريميوم: {icon_display}"
+  )
+  kb = types.InlineKeyboardMarkup(row_width=2)
+  kb.add(
+      types.InlineKeyboardButton(
+          "📝 تغيير الاسم", callback_data=f"btn_set_name_{btn_key}"
+      ),
+      types.InlineKeyboardButton(
+          "✨ تغيير الأيقونة", callback_data=f"btn_set_icon_{btn_key}"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "⚪ افتراضي", callback_data=f"btn_set_style_{btn_key}_default"
+      ),
+      types.InlineKeyboardButton(
+          "🔵 أزرق", callback_data=f"btn_set_style_{btn_key}_primary"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "🟢 أخضر", callback_data=f"btn_set_style_{btn_key}_success"
+      ),
+      types.InlineKeyboardButton(
+          "🔴 أحمر", callback_data=f"btn_set_style_{btn_key}_danger"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "↩️ رجوع للأزرار", callback_data="adm_edit_buttons"
+      )
+  )
+  return text_info, kb
 
 
 def is_maintenance_enabled():
@@ -642,11 +884,28 @@ WHEEL_HTML = """
   <title>🎡 عجلة الحظ</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
+    @keyframes floatIcon {
+      0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+      50% { transform: translateY(-6px) rotate(8deg) scale(1.08); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 24px rgba(56, 189, 248, 0.35), 0 0 48px rgba(168, 85, 247, 0.2); }
+      50% { box-shadow: 0 0 36px rgba(250, 204, 21, 0.55), 0 0 64px rgba(236, 72, 153, 0.35); }
+    }
+    @keyframes pointerBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0px); }
+      50% { transform: translateX(-50%) translateY(5px); }
+    }
+    @keyframes popResult {
+      0% { transform: scale(0.85); opacity: 0.3; }
+      70% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
     body {
       margin: 0;
       font-family: Tahoma, Arial, sans-serif;
-      background: #0f172a;
-      color: #fff;
+      background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 55%, #020617 100%);
+      color: #f8fafc;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -654,55 +913,92 @@ WHEEL_HTML = """
       min-height: 100vh;
       gap: 20px;
     }
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .anim-icon {
+      font-size: 32px;
+      display: inline-block;
+      animation: floatIcon 2.2s ease-in-out infinite;
+    }
+    h2 {
+      margin: 0;
+      font-size: 26px;
+      background: linear-gradient(90deg, #facc15, #38bdf8, #f472b6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
     .wheel-box {
       position: relative;
-      width: 290px;
-      height: 290px;
+      width: 295px;
+      height: 295px;
+      border-radius: 50%;
+      animation: pulseGlow 3s ease-in-out infinite;
     }
     .pointer {
       position: absolute;
-      top: -14px;
+      top: -16px;
       left: 50%;
-      transform: translateX(-50%);
       width: 0;
       height: 0;
-      border-left: 14px solid transparent;
-      border-right: 14px solid transparent;
-      border-top: 26px solid #facc15;
+      border-left: 15px solid transparent;
+      border-right: 15px solid transparent;
+      border-top: 28px solid #facc15;
+      filter: drop-shadow(0 4px 8px rgba(250, 204, 21, 0.6));
       z-index: 10;
+      animation: pointerBounce 1.1s ease-in-out infinite;
     }
     canvas {
       width: 100%;
       height: 100%;
       border-radius: 50%;
-      box-shadow: 0 0 25px rgba(56, 189, 248, 0.35);
+      border: 4px solid #facc15;
+      box-sizing: border-box;
       transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99);
     }
     button {
-      background: linear-gradient(135deg, #2563eb, #06b6d4);
-      color: #fff;
+      background: linear-gradient(135deg, #f59e0b, #ec4899, #2563eb);
+      background-size: 200% 200%;
+      color: #ffffff;
       border: none;
-      padding: 14px 32px;
-      font-size: 17px;
+      padding: 14px 34px;
+      font-size: 18px;
       font-weight: bold;
-      border-radius: 12px;
+      border-radius: 14px;
       cursor: pointer;
+      box-shadow: 0 8px 24px rgba(236, 72, 153, 0.35);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    button:hover:not(:disabled) {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.45);
     }
     button:disabled {
-      opacity: 0.5;
+      opacity: 0.55;
       cursor: not-allowed;
     }
     #result {
       font-size: 18px;
-      min-height: 28px;
-      color: #38bdf8;
+      font-weight: bold;
+      min-height: 30px;
+      color: #4ade80;
       text-align: center;
-      padding: 0 12px;
+      padding: 6px 14px;
+      border-radius: 10px;
+    }
+    .result-pop {
+      animation: popResult 0.45s ease-out;
     }
   </style>
 </head>
 <body>
-  <h2>🎡 عجلة الحظ</h2>
+  <div class="title-wrap">
+    <span class="anim-icon">🎡</span>
+    <h2>عجلة الحظ الملكية</h2>
+    <span class="anim-icon" style="animation-delay: 0.6s;">✨</span>
+  </div>
   <div class="wheel-box">
     <div class="pointer"></div>
     <canvas id="wheel" width="500" height="500"></canvas>
@@ -715,7 +1011,7 @@ WHEEL_HTML = """
     if (tg) tg.expand();
 
     const prizes = {{ prizes_json | safe }};
-    const colors = ["#1d4ed8", "#0284c7", "#0d9488", "#7c3aed", "#db2777", "#d97706"];
+    const colors = ["#2563eb", "#0891b2", "#059669", "#7c3aed", "#db2777", "#ea580c"];
     const canvas = document.getElementById("wheel");
     const ctx = canvas.getContext("2d");
     let currentAngle = 0;
@@ -735,7 +1031,7 @@ WHEEL_HTML = """
         ctx.arc(cx, cy, r, start, end);
         ctx.fillStyle = colors[i % colors.length];
         ctx.fill();
-        ctx.strokeStyle = "#0f172a";
+        ctx.strokeStyle = "#fef08a";
         ctx.lineWidth = 3;
         ctx.stroke();
 
@@ -756,6 +1052,8 @@ WHEEL_HTML = """
       const btn = document.getElementById("spinBtn");
       const resBox = document.getElementById("result");
       btn.disabled = true;
+      resBox.classList.remove("result-pop");
+      resBox.style.color = "#38bdf8";
       resBox.textContent = "⏳ جاري التدوير...";
 
       const urlParams = new URLSearchParams(window.location.search);
@@ -771,7 +1069,9 @@ WHEEL_HTML = """
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
+          resBox.style.color = "#f87171";
           resBox.textContent = data.error || "تعذر التدوير حالياً";
+          resBox.classList.add("result-pop");
           btn.disabled = false;
           return;
         }
@@ -781,11 +1081,15 @@ WHEEL_HTML = """
         canvas.style.transform = `rotate(${currentAngle}deg)`;
 
         setTimeout(() => {
+          resBox.style.color = "#4ade80";
           resBox.textContent = `🎉 مبروك! ربحت: ${data.prize} (+${data.points} نقطة)`;
+          resBox.classList.add("result-pop");
           btn.disabled = false;
         }, 4100);
       } catch (err) {
+        resBox.style.color = "#f87171";
         resBox.textContent = "❌ خطأ في الاتصال بالسيرفر";
+        resBox.classList.add("result-pop");
         btn.disabled = false;
       }
     }
@@ -927,32 +1231,24 @@ def main_menu_markup(uid=None, username=""):
   wheel_url = build_user_wheel_url(uid, username) if uid else WEBAPP_URL
   kb = types.InlineKeyboardMarkup(row_width=2)
   kb.add(
-      types.InlineKeyboardButton(
-          "🎡 عجلة الحظ", web_app=types.WebAppInfo(url=wheel_url)
+      build_custom_button(
+          "wheel", web_app=types.WebAppInfo(url=wheel_url)
       ),
-      types.InlineKeyboardButton("💰 رصيدي", callback_data="btn_balance"),
+      build_custom_button("balance", callback_data="btn_balance"),
   )
   kb.add(
-      types.InlineKeyboardButton("👥 رابط الإحالة", callback_data="btn_ref"),
-      types.InlineKeyboardButton("💸 سحب الرصيد", callback_data="btn_withdraw"),
+      build_custom_button("ref", callback_data="btn_ref"),
+      build_custom_button("withdraw", callback_data="btn_withdraw"),
   )
   kb.add(
-      types.InlineKeyboardButton("🎁 أكواد الهدايا", callback_data="btn_gift"),
-      types.InlineKeyboardButton(
-          "🎯 المكافأة اليومية", callback_data="btn_daily"
-      ),
+      build_custom_button("gift", callback_data="btn_gift"),
+      build_custom_button("daily", callback_data="btn_daily"),
   )
   kb.add(
-      types.InlineKeyboardButton("ℹ️ معلوماتي", callback_data="btn_my_info"),
-      types.InlineKeyboardButton(
-          "🏆 المتصدرين", callback_data="btn_leaderboard"
-      ),
+      build_custom_button("my_info", callback_data="btn_my_info"),
+      build_custom_button("leaderboard", callback_data="btn_leaderboard"),
   )
-  kb.add(
-      types.InlineKeyboardButton(
-          "📞 تواصل مع الدعم الفني", callback_data="btn_support"
-      )
-  )
+  kb.add(build_custom_button("support", callback_data="btn_support"))
   return kb
 
 
@@ -999,6 +1295,14 @@ def admin_menu_markup():
       ),
       types.InlineKeyboardButton(
           "👮‍♂️ إضافة أدمن", callback_data="adm_add_admin"
+      ),
+  )
+  kb.add(
+      types.InlineKeyboardButton(
+          "🗑️ حذف أدمن", callback_data="adm_del_admin"
+      ),
+      types.InlineKeyboardButton(
+          "🎨 تعديل الأزرار", callback_data="adm_edit_buttons"
       ),
   )
   kb.add(
@@ -1338,6 +1642,110 @@ def handle_callbacks(call):
 
   data = call.data or ""
 
+  if data == "adm_edit_buttons":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    msg_text, kb = build_buttons_list_menu()
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("edit_btn_pick_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("edit_btn_pick_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      bot.answer_callback_query(call.id, "❌ زر غير موجود.", show_alert=True)
+      return
+    msg_text, kb = build_single_button_editor(btn_key)
+    bot.answer_callback_query(call.id)
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("btn_set_name_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("btn_set_name_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      return
+    states[uid] = f"admin_set_btn_name_{btn_key}"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        f"📝 أرسل الاسم الجديد للزر ({DEFAULT_BUTTON_CONFIGS[btn_key]['label']}):",
+    )
+    return
+
+  if data.startswith("btn_set_icon_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    btn_key = data.replace("btn_set_icon_", "")
+    if btn_key not in DEFAULT_BUTTON_CONFIGS:
+      return
+    states[uid] = f"admin_set_btn_icon_{btn_key}"
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        chat_id,
+        "✨ أرسل معرف الأيقونة البريميوم (custom_emoji_id) للزر\n(أو أرسل"
+        " إيموجي مخصص من حسابك المميز أو أرسل 0 لإزالة الأيقونة):",
+    )
+    return
+
+  if data.startswith("btn_set_style_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    rest = data.replace("btn_set_style_", "")
+    parts = rest.rsplit("_", 1)
+    if len(parts) == 2:
+      btn_key, style_val = parts[0], parts[1]
+      if btn_key in DEFAULT_BUTTON_CONFIGS and style_val in (
+          "default",
+          "primary",
+          "success",
+          "danger",
+      ):
+        update_button_field(btn_key, "style", style_val)
+        bot.answer_callback_query(
+            call.id,
+            f"✅ تم تغيير لون الزر إلى: {style_arabic_label(style_val)}",
+            show_alert=True,
+        )
+        msg_text, kb = build_single_button_editor(btn_key)
+        if call.message and call.message.chat:
+          try:
+            bot.edit_message_text(
+                msg_text,
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=kb,
+            )
+          except Exception:
+            bot.send_message(chat_id, msg_text, reply_markup=kb)
+        else:
+          bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
   if data == "adm_toggle_maintenance":
     if not is_admin(uid):
       bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
@@ -1384,6 +1792,53 @@ def handle_callbacks(call):
         chat_id,
         "👮‍♂️ أرسل آيدي المستخدم (ID) الذي تريد إضافته كأدمن (أرقام فقط):",
     )
+    return
+
+  if data == "adm_del_admin":
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    msg_text, kb = build_del_admins_view()
+    bot.answer_callback_query(call.id)
+    bot.send_message(chat_id, msg_text, reply_markup=kb)
+    return
+
+  if data.startswith("adm_rem_"):
+    if not is_admin(uid):
+      bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+      return
+    target_id_str = data.replace("adm_rem_", "")
+    if not target_id_str.isdigit():
+      bot.answer_callback_query(call.id, "❌ آيدي غير صالح.", show_alert=True)
+      return
+    target_id = int(target_id_str)
+    if target_id == OWNER_ID:
+      bot.answer_callback_query(
+          call.id, "⛔ لا يمكن حذف المدير الأساسي.", show_alert=True
+      )
+      return
+    with db_lock:
+      cursor.execute("DELETE FROM admins WHERE user_id=?", (target_id,))
+      db.commit()
+    bot.answer_callback_query(
+        call.id, f"✅ تم حذف الأدمن ({target_id}).", show_alert=True
+    )
+    try:
+      bot.send_message(
+          target_id, "⚠️ تم إزالة صلاحيات الأدمن الخاصة بك في البوت."
+      )
+    except Exception:
+      pass
+    msg_text, kb = build_del_admins_view()
+    if call.message and call.message.chat:
+      try:
+        bot.edit_message_text(
+            msg_text, call.message.chat.id, call.message.message_id, reply_markup=kb
+        )
+      except Exception:
+        bot.send_message(chat_id, msg_text, reply_markup=kb)
+    else:
+      bot.send_message(chat_id, msg_text, reply_markup=kb)
     return
 
   if data == "check_sub":
@@ -2160,6 +2615,65 @@ def handle_text(message):
     return
 
   state = states.get(uid)
+
+  if state and state.startswith("admin_set_btn_name_"):
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    btn_key = state.replace("admin_set_btn_name_", "")
+    if not text:
+      bot.reply_to(message, "❌ يرجى إرسال اسم صالح للزر:")
+      return
+    update_button_field(btn_key, "text", text)
+    states.pop(uid, None)
+    msg_text, kb = build_single_button_editor(btn_key)
+    bot.reply_to(message, f"✅ تم تحديث اسم الزر إلى: {text}")
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
+
+  if state and state.startswith("admin_set_btn_icon_"):
+    if not is_admin(uid):
+      states.pop(uid, None)
+      return
+    btn_key = state.replace("admin_set_btn_icon_", "")
+    extracted_icon = ""
+    if text in ("0", "بدون", "حذف", "none", "None"):
+      extracted_icon = ""
+    elif message.entities:
+      for ent in message.entities:
+        if getattr(ent, "type", "") == "custom_emoji" and getattr(
+            ent, "custom_emoji_id", None
+        ):
+          extracted_icon = str(ent.custom_emoji_id).strip()
+          break
+    if not extracted_icon and text.isdigit():
+      extracted_icon = text
+
+    if not extracted_icon and text not in (
+        "0",
+        "بدون",
+        "حذف",
+        "none",
+        "None",
+    ):
+      bot.reply_to(
+          message,
+          "❌ أرسل معرف الأيقونة الرقمي (custom_emoji_id) أو إيموجي بريميوم"
+          " أو 0 لإزالتها:",
+      )
+      return
+
+    update_button_field(btn_key, "icon_id", extracted_icon)
+    states.pop(uid, None)
+    msg_text, kb = build_single_button_editor(btn_key)
+    if extracted_icon:
+      bot.reply_to(
+          message, f"✅ تم تعيين معرف الأيقونة المميزة: {extracted_icon}"
+      )
+    else:
+      bot.reply_to(message, "✅ تم إزالة الأيقونة المميزة من الزر.")
+    bot.send_message(message.chat.id, msg_text, reply_markup=kb)
+    return
 
   if state == "admin_edit_welcome":
     if not is_admin(uid):
