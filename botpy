@@ -19,7 +19,7 @@ TOKEN = (
 ).strip()
 OWNER_ID = 7110803688
 WEBAPP_URL = (
-    os.getenv("WEBAPP_URL", "https://g0md6ir36v.apps.bot-hosting.cloud/wheel")
+    os.getenv("WEBAPP_URL", "https://7obygz2zwk.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
 
