@@ -14,7 +14,7 @@ from telebot import types
 # إعدادات البوت والقنوات والمجموعة
 # ==================================================
 TOKEN = (
-    os.getenv("BOT_TOKEN", "9085603635:AAHV-PsT-rguySwKwrgIJMFuO_zwkTUp47Q")
+    os.getenv("BOT_TOKEN", "9085603635:AAFwH_es9vzC-3TXH-wvhl15gGtIz7PMOzc")
     or ""
 ).strip()
 OWNER_ID = 7110803688
