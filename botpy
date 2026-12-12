@@ -14,18 +14,18 @@ from telebot import types
 # إعدادات البوت والقنوات والمجموعة
 # ==================================================
 TOKEN = (
-    os.getenv("BOT_TOKEN", "9064536293:AAGn7ohqhV-nCF2uFLKrhq9olUsAx-PC6VQ")
+    os.getenv("BOT_TOKEN", "9085603635:AAFwH_es9vzC-3TXH-wvhl15gGtIz7PMOzc")
     or ""
 ).strip()
 OWNER_ID = 7110803688
 WEBAPP_URL = (
-    os.getenv("WEBAPP_URL", "https://6uboibs8up.apps.bot-hosting.cloud/wheel")
+    os.getenv("WEBAPP_URL", "https://7obygz2zwk.apps.bot-hosting.cloud/wheel")
     or ""
 ).strip()
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
-SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "5741417341"))
+SUPPORT_GROUP_ID = int(os.getenv("SUPPORT_GROUP_ID", "-1005741417341"))
 
 DEFAULT_WELCOME_MSG = (
     "🎉 أهلاً بك في البوت التفاعلي!\n\nاختر الخدمة المطلوبة من القائمة أدناه"
